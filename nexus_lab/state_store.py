@@ -55,7 +55,14 @@ class StateStore:
 
     def list_tasks(self) -> list[TaskStateRecord]:
         directory = _local_path(self.workspace / ".nexus_state")
-        return [self.load(path.stem) for path in sorted(directory.glob("*.json"))]
+        tasks = []
+        for path in sorted(directory.glob("*.json")):
+            # The workflow index is an array. A legacy task named "queue" is an object.
+            if path.name == "queue.json":
+                if isinstance(json.loads(_local_path(path).read_text(encoding="utf-8")), list):
+                    continue
+            tasks.append(self.load(path.stem))
+        return tasks
 
     def log_attempt(self, task_id: str, result: ExecutionResult) -> None:
         path = self._path(task_id, log=True)

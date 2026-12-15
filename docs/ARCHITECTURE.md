@@ -1,6 +1,6 @@
-# Phase 1 architecture
+# NEXUS architecture
 
-## Task lifecycle
+## Phase 1 task lifecycle
 
 `python -m nexus_lab` enters `cli.py` through `__main__.py`. The CLI uses the current directory as the workspace. `status` and `list` read local records directly through `state_store.py`.
 
@@ -13,7 +13,7 @@
 
 The adapter uses an explicit executable path or searches `PATH` for `codex.exe`, then `codex`. On Windows it requires a native executable. For a discovered npm shell shim, it looks for a single packaged `codex.exe`. It rejects unresolved script shims.
 
-The adapter launches `codex exec --json --ephemeral --skip-git-repo-check` with `shell=False`. It sets both the working directory and `--cd` to the resolved workspace, passes the selected sandbox, and places the prompt after `--` as one argument. With `stdin=subprocess.DEVNULL`, Codex reads immediate EOF even when the Windows parent has closed stdin. The adapter captures stdout and stderr as UTF-8.
+For `run`, the adapter launches `codex exec --json --ephemeral --skip-git-repo-check` with `shell=False`. It sets both the working directory and `--cd` to the resolved workspace, passes the selected sandbox, and places the prompt after `--` as one argument. With `stdin=subprocess.DEVNULL`, Codex reads immediate EOF even when the Windows parent has closed stdin. The adapter captures stdout and stderr as UTF-8.
 
 ## JSONL and retries
 
@@ -23,7 +23,7 @@ Success requires exit code zero and a `turn.completed` event with no subsequent 
 
 The adapter kills and waits for a timed-out process. The timeout defaults to 300 seconds per attempt. Only errors matching transient patterns, such as timeouts, connection resets, HTTP 429, or selected 5xx codes, qualify for retries. `--retries` allows 0 to 5 additional attempts (default 0). The first delay defaults to 1 second (`--backoff`) and doubles on each retry up to 60 seconds. Each retry runs the entire prompt again.
 
-## Local persistence
+## Phase 1 local persistence
 
 `state_store.py` validates task IDs and rejects symlinks and junctions in runtime paths.
 
@@ -31,3 +31,27 @@ The adapter kills and waits for a timed-out process. The timeout defaults to 300
 - `logs/<task_id>.jsonl` appends a timestamp, task ID, attempt number, status, exit code, and error for each reported attempt. The store refuses to append to a multiply linked file.
 
 `sanitizer.py` applies best-effort redaction to text and structured data before storage and CLI output. The record has no prompt field, but a message or error can echo input. Keep sensitive data out of prompts.
+
+## Phase 2 pipeline
+
+`PipelineEngine.submit` enqueues a `ProductRequirement` at `planning`. The CLI's `resume` advances the saved workflow from its checkpoints. Planning uses a persistent `read-only` policy. Implementation and correction use persistent `workspace-write` policies with Codex `--approve-for-me`. Testing runs local unittest discovery in the execution directory with a 120-second timeout.
+
+```text
+planning -> implementation -> testing -> review -> approval -> completion
+                                 ^          |
+                                 +-- correction
+```
+
+`resume` pauses at `review` unless `--auto-approve` is set. The QA gate in `qa_gate.py` requests a correction for failed tests, rejection, or current `critical` or `high` findings. A blocked review with no corrections left, a failed Codex stage, or cancellation leads to `failure`. Both `completion` and `failure` are terminal.
+
+`QueueStore` keeps submission order in `.nexus_state/queue.json`, workflow snapshots in `workflows/<task_id>.json`, and immutable handoffs in `artifacts/<task_id>/` under the same state directory. `queue` reads the index and snapshots. `inspect` reads one snapshot. In mixed workspaces, avoid the Phase 1 task ID `queue` because its record would share the index path. `list` skips the index array but still reads a legacy task object at that path.
+
+A short OS lock on `.guard` serializes updates. `resume`, `review`, and `cancel` each hold `.nexus_state/workspace.lock` exclusively, even for separate worktrees. The default lock can be reclaimed after one hour only if the owning process is gone.
+
+## Phase 2 Python interfaces
+
+`CodexAdapter.run_policy(prompt, policy, *, task_id="policy-run", on_result=None)` uses the same per-attempt callback, timeout, redaction and retry rules as `run`. An `ExecutionPolicy` defaults to an ephemeral, read-only session. Set `ephemeral=False` for a persistent run and supply `resume_thread_id` to continue an existing session. Automatic approval requires `workspace-write` and replaces the explicit sandbox flag. On Codex 0.177.4, approval belongs before `resume`. Other resumes use `-c sandbox_mode="…"` and inherit the adapter's working directory.
+
+`git_isolation.create_isolated_workspace(repo_root, branch_name)` creates and switches to a new branch from `base_ref` (default `HEAD`). With `use_worktree=True`, the primary checkout stays in place. The linked checkout defaults to `.nexus_state/worktrees/<branch_name>`. An explicit `worktree_dir` names the checkout itself and relative paths start at the repository root.
+
+Pass the returned `IsolatedWorkspace` to `cleanup_isolated_workspace` before switching branches. Cleanup returns to Git's previous checkout for an in-place branch or removes a clean linked worktree. Local changes, including ignored files, block worktree removal. Branches are retained unless `delete_branch=True` requests a non-forced deletion. Git failures raise `GitIsolationError`.

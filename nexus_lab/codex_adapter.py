@@ -8,10 +8,12 @@ import shutil
 import subprocess
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 from .models import CodexEvent, ExecutionResult, TaskSpec, TaskStatus
 from .sanitizer import sanitize
+from .workflow_models import ExecutionPolicy
 
 _LOG = logging.getLogger(__name__)
 _TRANSIENT = re.compile(
@@ -109,6 +111,13 @@ def _parse_result(stdout: str, stderr: str, code: int, attempt: int) -> Executio
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class _PolicyTask(TaskSpec):
+    """Carry the session options through the existing task retry loop."""
+
+    policy: ExecutionPolicy
+
+
 class CodexAdapter:
     def __init__(self, workspace: Path, executable: str | Path | None = None):
         self.workspace = Path(workspace).resolve(strict=True)
@@ -116,12 +125,48 @@ class CodexAdapter:
             raise NotADirectoryError("Workspace must be a directory")
         self.executable = executable
 
+    def run_policy(
+        self, prompt: str, policy: ExecutionPolicy, *, task_id: str = "policy-run",
+        on_result: Callable[[ExecutionResult], None] | None = None,
+    ) -> ExecutionResult:
+        """Run a new or resumed session using the same controls as a Phase 1 task."""
+        if not isinstance(policy, ExecutionPolicy):
+            raise ValueError("Expected an execution policy")
+        if not isinstance(prompt, str) or not isinstance(task_id, str):
+            raise ValueError("Expected a text prompt and task ID")
+        thread = policy.resume_thread_id
+        if thread is not None and (thread.startswith("-") or not thread.isprintable()):
+            raise ValueError("Invalid resume thread ID")
+        spec = _PolicyTask(
+            prompt=prompt, task_id=task_id, sandbox=policy.sandbox,
+            timeout_seconds=policy.timeout_seconds, max_retries=policy.max_retries,
+            backoff_seconds=policy.backoff_seconds, policy=policy,
+        )
+        return self.run(spec, on_result=on_result)
+
+    def _command(self, spec: TaskSpec) -> list[str]:
+        command = [str(discover_executable(self.executable)), "exec"]
+        policy = spec.policy if isinstance(spec, _PolicyTask) else None
+        approve = policy is not None and policy.approve_for_me
+        if policy and not policy.ephemeral and policy.resume_thread_id:
+            # Approval is an exec option. The resume subcommand only accepts -c
+            # for sandbox selection and uses the process working directory.
+            if approve:
+                command.append("--approve-for-me")
+            command.extend(["resume", "--json", "--skip-git-repo-check"])
+            if not approve:
+                command.extend(["-c", f'sandbox_mode="{spec.sandbox.value}"'])
+            return [*command, policy.resume_thread_id, "--", spec.prompt]
+
+        command.append("--json")
+        if policy is None or policy.ephemeral:
+            command.append("--ephemeral")
+        command.append("--skip-git-repo-check")
+        command.extend(["--approve-for-me"] if approve else ["--sandbox", spec.sandbox.value])
+        return [*command, "--cd", str(self.workspace), "--", spec.prompt]
+
     def _execute(self, spec: TaskSpec, attempt: int) -> ExecutionResult:
-        command = [
-            str(discover_executable(self.executable)), "exec", "--json", "--ephemeral",
-            "--skip-git-repo-check", "--sandbox", spec.sandbox.value,
-            "--cd", str(self.workspace), "--", spec.prompt,
-        ]
+        command = self._command(spec)
         with subprocess.Popen(
             command, cwd=self.workspace, shell=False, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,

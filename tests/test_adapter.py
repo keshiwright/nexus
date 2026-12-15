@@ -8,6 +8,7 @@ from unittest.mock import call, patch
 
 from nexus_lab.codex_adapter import CodexAdapter, discover_executable, parse_jsonl
 from nexus_lab.models import Sandbox, TaskSpec, TaskStatus
+from nexus_lab.workflow_models import ExecutionPolicy
 
 
 STREAM = "\n".join([
@@ -67,6 +68,92 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
         self.assertFalse(kwargs["shell"])
         self.process.communicate.assert_called_once_with(timeout=7)
+
+    def test_policy_default_and_persistent_sessions(self):
+        prompt = "--flag & echo text"
+        for ephemeral in (True, False):
+            with self.subTest(ephemeral=ephemeral):
+                policy = ExecutionPolicy(ephemeral=ephemeral, timeout_seconds=8)
+                result = self.adapter.run_policy(prompt, policy)
+                self.assertEqual(self.popen.call_args.args[0], [
+                    str(Path(sys.executable).resolve()), "exec", "--json",
+                    *(["--ephemeral"] if ephemeral else []),
+                    "--skip-git-repo-check", "--sandbox", "read-only",
+                    "--cd", str(self.workspace), "--", prompt,
+                ])
+                self.assertEqual(self.popen.call_args.kwargs["cwd"], self.workspace)
+                self.assertEqual(self.popen.call_args.kwargs["stdin"], subprocess.DEVNULL)
+                self.assertIs(self.popen.call_args.kwargs["shell"], False)
+                self.process.communicate.assert_called_with(timeout=8)
+                self.assertEqual(result.status, TaskStatus.SUCCEEDED)
+                self.assertEqual(result.thread_id, "thread-1")
+                self.assertEqual(result.message, "final [REDACTED]")
+                self.assertEqual(result.usage["input_tokens"], 12)
+
+    def test_policy_approval_replaces_sandbox(self):
+        policy = ExecutionPolicy(sandbox=Sandbox.WORKSPACE_WRITE, approve_for_me=True)
+        self.adapter.run_policy("edit", policy)
+        self.assertEqual(self.popen.call_args.args[0][1:], [
+            "exec", "--json", "--ephemeral", "--skip-git-repo-check",
+            "--approve-for-me", "--cd", str(self.workspace), "--", "edit",
+        ])
+
+    def test_policy_resume_scopes_options_to_the_correct_subcommand(self):
+        for sandbox, approve in [
+            (Sandbox.READ_ONLY, False), (Sandbox.WORKSPACE_WRITE, False),
+            (Sandbox.WORKSPACE_WRITE, True),
+        ]:
+            with self.subTest(sandbox=sandbox, approve=approve):
+                policy = ExecutionPolicy(
+                    sandbox=sandbox, approve_for_me=approve,
+                    ephemeral=False, resume_thread_id="thread-1",
+                )
+                self.adapter.run_policy("--continue", policy)
+                self.assertEqual(self.popen.call_args.args[0][1:], [
+                    "exec", *(["--approve-for-me"] if approve else []),
+                    "resume", "--json", "--skip-git-repo-check",
+                    *([] if approve else ["-c", f'sandbox_mode="{sandbox.value}"']),
+                    "thread-1", "--", "--continue",
+                ])
+                self.assertEqual(self.popen.call_args.kwargs["cwd"], self.workspace)
+                self.assertEqual(self.popen.call_args.kwargs["stdin"], subprocess.DEVNULL)
+                self.assertIs(self.popen.call_args.kwargs["shell"], False)
+
+    def test_policy_retries_sanitize_and_report_every_attempt(self):
+        self.process.communicate.side_effect = [
+            subprocess.TimeoutExpired("private", 2),
+            ("", "HTTP 503 Bearer hidden"), (STREAM, ""),
+        ]
+        results = []
+        policy = ExecutionPolicy(timeout_seconds=2, max_retries=2, backoff_seconds=0.5)
+        with self.assertLogs("nexus_lab.codex_adapter", "INFO") as log:
+            result = self.adapter.run_policy(
+                "private", policy, task_id="review", on_result=results.append
+            )
+        self.process.kill.assert_called_once_with()
+        self.process.wait.assert_called_once_with()
+        self.assertEqual(self.sleep.call_args_list, [call(0.5), call(1)])
+        self.assertEqual([r.attempts for r in results], [1, 2, 3])
+        self.assertEqual(results[0].status, TaskStatus.TIMED_OUT)
+        self.assertEqual(results[1].error, "HTTP 503 Bearer [REDACTED]")
+        self.assertIs(result, results[-1])
+        self.assertEqual(result.status, TaskStatus.SUCCEEDED)
+        self.assertIn("task=review", log.output[0])
+        self.assertNotIn("hidden", str(log.output))
+        self.assertNotIn("private", str(log.output))
+
+    def test_policy_rejects_unsafe_inputs_before_launch(self):
+        for prompt in (" ", "-", "bad\0input"):
+            with self.subTest(prompt=prompt), self.assertRaises(ValueError):
+                self.adapter.run_policy(prompt, ExecutionPolicy())
+        with self.assertRaises(ValueError):
+            self.adapter.run_policy("read", ExecutionPolicy(), task_id="bad\nid")
+        for thread in ("--last", "bad\nid"):
+            with self.subTest(thread=thread), self.assertRaises(ValueError):
+                self.adapter.run_policy(
+                    "read", ExecutionPolicy(ephemeral=False, resume_thread_id=thread)
+                )
+        self.popen.assert_not_called()
 
     def test_parse_jsonl_and_final_message(self):
         events = list(parse_jsonl(STREAM))
