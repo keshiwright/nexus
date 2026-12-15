@@ -1,0 +1,10 @@
+[project]
+name = "nexus-lab"
+version = "0.1.0"
+description = "Local, workspace-scoped Codex task orchestration"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+nexus-lab = "nexus_lab.cli:main"
