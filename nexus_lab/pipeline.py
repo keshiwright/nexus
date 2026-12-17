@@ -8,6 +8,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from .codex_adapter import CodexAdapter
+from .execution import BackendFactory, ExecutionBackend
 from .git_isolation import create_isolated_workspace
 from .models import Sandbox, TaskStatus
 from .qa_gate import evaluate_qa_gate
@@ -160,6 +161,7 @@ class PipelineEngine:
     def __init__(
         self, workspace: Path, executable: str | Path | None = None,
         test_runner: Callable[[Path], TestRunSummary] | None = None,
+        *, backend_factory: BackendFactory | None = None,
     ):
         self.store = _PipelineStore(workspace)
         self.workspace = self.store.workspace
@@ -167,6 +169,9 @@ class PipelineEngine:
         if test_runner is not None and not callable(test_runner):
             raise ValueError("Expected a callable test runner")
         self.test_runner = test_runner
+        if backend_factory is not None and not callable(backend_factory):
+            raise ValueError("Expected a callable backend factory")
+        self.backend_factory = backend_factory
 
     def submit(self, requirement: ProductRequirement) -> WorkflowRecord:
         record = _PipelineRecord(requirement=requirement, stage=WorkflowStage.PLANNING)
@@ -288,7 +293,10 @@ class PipelineEngine:
         self, record: WorkflowRecord, workspace: Path, policy: ExecutionPolicy,
     ) -> None:
         record.policy = policy
-        adapter = CodexAdapter(workspace, self.executable)
+        adapter: ExecutionBackend = (
+            CodexAdapter(workspace, self.executable)
+            if self.backend_factory is None else self.backend_factory(workspace)
+        )
         result = adapter.run_policy(_prompt(record), policy, task_id=record.task_id)
         if result.status != TaskStatus.SUCCEEDED:
             self._fail(record, result.error, result.status)

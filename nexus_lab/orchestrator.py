@@ -3,14 +3,23 @@
 from pathlib import Path
 
 from .codex_adapter import CodexAdapter
+from .execution import BackendFactory, ExecutionBackend
 from .models import ExecutionResult, TaskSpec, TaskStateRecord, TaskStatus
 from .state_store import StateStore
 
 
 class Orchestrator:
-    def __init__(self, workspace: Path, executable: str | Path | None = None):
+    def __init__(
+        self, workspace: Path, executable: str | Path | None = None, *,
+        backend_factory: BackendFactory | None = None,
+    ):
         self.store = StateStore(workspace)
-        self.adapter = CodexAdapter(self.store.workspace, executable)
+        if backend_factory is not None and not callable(backend_factory):
+            raise ValueError("Expected a callable backend factory")
+        self.adapter: ExecutionBackend = (
+            CodexAdapter(self.store.workspace, executable)
+            if backend_factory is None else backend_factory(self.store.workspace)
+        )
 
     def run(self, spec: TaskSpec) -> TaskStateRecord:
         record = TaskStateRecord(task_id=spec.task_id, sandbox=spec.sandbox)
