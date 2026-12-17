@@ -213,7 +213,7 @@ class ResourceManager:
                 raise ValueError("Attempt is not active")
 
 
-    def admit(self, request, *, approval=None, author=None, cycle_approval=None):
+    def admit(self, request, *, approval=None, author=None, cycle_approval=None, conversation=False):
         """Return effective effort only for a newly committed admission."""
         if type(request) is not Request:
             raise ValueError("Expected Request")
@@ -227,6 +227,10 @@ class ResourceManager:
             raise PermissionError("Unsupported effort")
         effort = "medium" if r.complex_task or role.default_effort == "medium" else (
             r.requested or "low")
+        if conversation:
+            if s.action != "read" or r.complex_task or r.requested != "low":
+                raise PermissionError("Only low effort conversation reads")
+            effort = "low"
         if not authorize_employee(s, effort=effort, approval=approval, author=author):
             raise PermissionError("Employee policy denied")
         key = (s.project, s.task)
@@ -235,6 +239,8 @@ class ResourceManager:
                 raise Paused("Quota exhausted")
             history = db.execute("SELECT * FROM attempts").fetchall()
             active = [a for a in history if a["state"] in ("admitted", "uncertain")]
+            if conversation and any(a["state"] == "uncertain" for a in active):
+                raise Paused("Reconcile conversation pool first")
             project = [a for a in history if a["project"] == s.project]
             task = [a for a in project if a["task"] == s.task]
             for a in history:

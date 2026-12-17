@@ -8,3 +8,6 @@ dependencies = []
 
 [project.scripts]
 nexus-lab = "nexus_lab.cli:main"
+
+[tool.setuptools.package-data]
+nexus_lab = ["web/*"]

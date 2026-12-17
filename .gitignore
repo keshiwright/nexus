@@ -47,3 +47,11 @@ $RECYCLE.BIN/
 .vscode/
 .idea/
 *.swp
+
+# Local databases
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite*

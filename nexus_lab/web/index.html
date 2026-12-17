@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus · Collaboration</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+<script defer src="/chat.js"></script>
+</head>
+<body>
+<aside>
+<div class="brand"><i>✣</i>NEXUS</div>
+<small>Workspace</small>
+<nav></nav>
+<div class="identity"><i>PO</i><div>Product Owner<br><span>Local workspace</span></div></div>
+</aside>
+<main>
+<header><select id="projects" aria-label="Project history"></select><button class="primary" id="new">＋ New project</button></header>
+<div class="notice">● Offline simulation &nbsp; · &nbsp; All activity, revisions and usage are simulated</div>
+<div id="error" role="alert"></div>
+<section id="page"></section>
+<section id="chat" hidden lang="id">
+  <div id="rooms"></div>
+  <div class="thread">
+    <div id="topic" class="row"></div>
+    <div id="stream" role="log" aria-label="Riwayat chat"></div>
+    <button id="latest" hidden>Pesan baru ↓</button>
+    <form id="composer">
+      <div id="quote"></div>
+      <div id="mentions" hidden></div>
+      <div class="composeLine">
+        <button type="button" id="mention" aria-label="Mention">@</button>
+        <textarea id="draft" aria-label="Pesan" rows="2" maxlength="2000" required></textarea>
+        <button class="primary" id="post">Kirim ➤</button>
+      </div>
+      <footer>Chat tidak memberi izin kerja · /help untuk panduan · Shift + Enter untuk baris baru</footer>
+    </form>
+  </div>
+</section>
+</main>
+<dialog id="editor">
+<form id="create">
+<div class="row"><h2>New project</h2><button type="button" id="close" aria-label="Close">×</button></div>
+<div class="pair"><label>Project ID<input name="project" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}" placeholder="release-01"></label>
+<label>Budget in units<input name="budget" type="number" min="1" max="1000000" value="100" required></label></div>
+<label>Objective<textarea name="objective" required></textarea></label>
+<div id="tasks"></div>
+<button type="button" id="add">＋ Add task</button>
+<p>Each task has a 30-unit cap. Plans are fixed on submission.</p>
+<div id="problem" role="alert"></div>
+<button class="primary">Submit project</button>
+</form>
+</dialog>
+<template id="task">
+<fieldset>
+<div class="row"><strong>Task</strong><button type="button">Remove</button></div>
+<div class="pair"><label>Task ID<input name="id" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}"></label>
+<label>Priority<input name="priority" type="number" required value="0" min="-99999" max="99999"></label></div>
+<label>Requirements · one per line<textarea name="requirements" required></textarea></label>
+<label>Acceptance criteria · one per line<textarea name="criteria" required></textarea></label>
+<label>Depends on<input name="dependencies" placeholder="Comma-separated task IDs"></label>
+<label><input type="checkbox" name="complex"> Complex task</label>
+</fieldset>
+</template>
+</body></html>

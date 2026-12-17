@@ -435,17 +435,22 @@ class MockPM:
             _emit(state, "escalated", task=scope.task)
 
 
-def demo(case, directory):
-    pm = MockPM(directory)
+def submit_demo(pm, case, project):
     tasks = [dict(id="base", requirements=["Add greeting"], criteria=["Returns hello"])]
     if case == "F":
         tasks.extend([dict(tasks[0], id="other", priority=1),
                       dict(tasks[0], id="dependent", dependencies=["base"], priority=5)])
     scripts = {"B": ["reject"], "C": ["reject"] * 3, "E": ["unknown"]}
-    digest = pm.submit("demo", "Mock greeting", tasks, script=scripts.get(case, []))
-    pm.resources.budget("demo", 2 if case == "D" else 100)
+    digest = pm.submit(project, "Mock greeting", tasks, script=scripts.get(case, []))
+    pm.resources.budget(project, 2 if case == "D" else 100)
     for task in tasks:
-        pm.resources.budget("demo", 30, task=task["id"])
+        pm.resources.budget(project, 30, task=task["id"])
+    return digest
+
+
+def demo(case, directory):
+    pm = MockPM(directory)
+    digest = submit_demo(pm, case, "demo")
     pm.run("demo")
     pm.approve("demo", Approval(Scope("owner", "demo", "plan", "approve", digest), True, True))
     state = pm.run("demo")

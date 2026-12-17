@@ -8,6 +8,75 @@ NEXUS runs individual Codex tasks or queues workflows for implementation, testin
 - For `run` and Codex stages of `resume`, a trusted Codex executable on `PATH` or supplied with `--codex PATH`. On Windows, use a native `codex.exe`. The tests and all other commands work without Codex.
 - For optional branch or worktree isolation, Git and a repository with a commit at `HEAD`.
 
+## Offline collaboration dashboard
+
+Run `.\start-dashboard.cmd` from PowerShell and open [NEXUS](http://127.0.0.1:8766/).
+Close any older dashboard on port 8765 before using the same projects.
+The script uses the bundled local Python runtime when present, then falls back
+to Python on PATH. Alternatively run `python -m nexus_lab.dashboard` from the
+repository root. Stop with Ctrl+C.
+
+The dashboard opens in Group Chat. Use the project selector to switch between
+the lobby and saved projects. Each has Umum, Engineering, Santai and six
+employee DMs. Type @ to mention someone, use Balas to reply, and select an
+emoji to toggle your reaction. Enter sends and Shift+Enter adds a line.
+The first three distinct recognized mentions answer in order. Without
+mentions, a reply goes to the quoted employee or the channel host. DMs
+stay with their recipient. Employee output never triggers another turn.
+Mock replies are deterministic Indonesian simulations.
+
+**Live Conversation is locked.** The installed Codex CLI 0.178.0 reports
+ChatGPT authentication. Neither `exec --help`, the feature list nor the
+experimental app-server turn and thread schemas established an enforceable
+text-only tool policy. Read-only sandboxing still permits commands.
+Individual feature flags and output schemas cannot establish that all
+tools, hooks, network actions and workspace writes are disabled.
+
+There is no activation switch or live smoke test in this build. Activation
+requires implementing and verifying a restricted transport in
+`nexus_lab/inference.py`, trusted owner opt-in outside chat, verified Astra
+Low effort with Fast and Ultrafast off, and explicit project and room
+budgets. No paid fallback or task executor is connected. The HubAdapter
+production gate remains unchanged.
+
+Tests inject fake text events to exercise incremental bubble updates,
+the latest ten room messages plus a quoted excerpt, and one shared
+`conversation.sqlite` ledger under the dashboard root. Each admission
+reserves 4096 token units against both budgets. This is a reservation,
+not a measured cost. Missing counts display as ? and reported zeros
+stay zero. Unknown outcomes hold capacity pending reconciliation.
+Demo workflow budgets remain simulated and cannot fund chat.
+
+Try `@Theo /task dependent` in demo F, then ask `Kriterianya apa?`.
+Other read-only commands include `/help`, `/plan`, `/status` and `/budget`.
+Chat cannot approve, schedule, change budgets or assign tasks.
+Messages and reactions persist locally in `.nexus_state/dashboard/chat.sqlite`.
+Read markers are per browser. DM separation is for organization only.
+Keep secrets out of chat. Timestamps show when messages were recorded,
+including milestones imported on first viewing an existing project.
+
+1. Open **Overview** and choose a [demo A–F](docs/PM_MVP.md) or select **New project**.
+   Use unique IDs beginning with a letter or digit and up to 63 more letters,
+   digits, underscores or hyphens. Enter one requirement or criterion per line.
+   Task dependencies refer to IDs in the same submission. The default project
+   budget is 100 simulated units with a separate 30-unit limit per task.
+2. **Start** runs planning. **Pause** stops between steps. **Single step**
+   advances one scheduler call. Review the frozen plan under **Approvals**.
+   Approve it explicitly or leave it pending. Start again for implementation and QA.
+3. Expand entries in **Event Log** for ordered event data. Check Resources for
+   actual ledger charges and QA holds. All work, tests, revisions and usage
+   are simulated. No live model or project code runs.
+
+Use one server on a trusted single-owner computer. Any local client with
+access to the server can act as owner. Host, origin and per-launch header
+checks guard browser mutations. Do not proxy or forward the port.
+Each project has an isolated PM and resource ledger under
+`.nexus_state/dashboard/`. Keep both SQLite files together. History survives
+restart, while automatic stepping stops. Select saved projects in the header.
+The dashboard polls full snapshots and suits small local projects. It has
+no budget overrides, reconciliation or plan editing. Demo D remains blocked
+on budget and E stays frozen after reopening its stores.
+
 ## Phase 1 CLI for individual tasks
 
 From the repository root, run a task and inspect its record and the workspace summary.
